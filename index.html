@@ -97,7 +97,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .divider .grip{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--accent);opacity:.9;border-radius:999px}
 .divider.v{cursor:ew-resize}.divider.h{cursor:ns-resize}
 .divider.v .grip{width:6px;height:34px}.divider.h .grip{width:34px;height:6px}
-.gframe{position:absolute;border:3px solid var(--accent);pointer-events:none;transform-origin:center;z-index:4}
+.gframe{position:absolute;border:3px solid var(--accent);border-radius:0;pointer-events:none;transform-origin:center;z-index:4}
 .ghandle{position:absolute;z-index:6;background:var(--accent);touch-action:none;transform:translate(-50%,-50%)}
 .ghandle.corner{width:28px;height:28px;border-radius:50%}
 .ghandle.edge-h{width:46px;height:14px;border-radius:999px;cursor:ns-resize}
@@ -208,7 +208,7 @@ const LAYOUTS={
 let S={fmt:{name:"フィード（縦長）",w:1080,h:1350},freeW:1080,freeH:1080,count:2,layout:0,gap:0,edge:"#ffffff",locked:true,editing:false,
  group:{x:0,y:0,w:1,h:1,rot:0},override:null,
  photos:[null,null,null,null,null,null]}; // {src,scale,ox,oy}
-let selected=-1,swapMode=false;
+let selected=-1,swapMode=false,groupSel=true;
 const $=id=>document.getElementById(id);
 const size=()=>S.fmt.free?{w:S.freeW,h:S.freeH}:{w:S.fmt.w,h:S.fmt.h};
 function autoLayout(){const{w,h}=size();let best=0,bs=-1;
@@ -304,10 +304,10 @@ function renderStage(){const stage=$("stage");const{w,h}=size();
   else{d.innerHTML=`<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3 17l5-4 4 3 3-2 6 4"/><circle cx="18.6" cy="18.6" r="3.4" fill="currentColor" stroke="none"/><path d="M18.6 16.9v3.4M16.9 18.6h3.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg><span>タップして<br>写真を追加</span>`;
    const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.className="pick";
    if(swapMode)inp.style.pointerEvents="none";
-   inp.onchange=async()=>{if(inp.files[0]){await setPhoto(i,inp.files[0]);selected=i;syncEditor()}};
+   inp.onchange=async()=>{if(inp.files[0]){await setPhoto(i,inp.files[0]);selected=i;groupSel=false;syncEditor()}};
    d.appendChild(inp)}
   grp.appendChild(d)});
- if(selected<0){
+ if(groupSel&&selected<0){
   const fr=document.createElement("div");fr.className="gframe";
   fr.style.cssText=`left:${gx}px;top:${gy}px;width:${gw}px;height:${gh}px;transform:rotate(${G.rot}deg)`;
   stage.appendChild(fr);
@@ -494,13 +494,17 @@ $("bulk-input").onchange=async e=>{const files=[...e.target.files];e.target.valu
  note.textContent=fail?fail+"枚入れられませんでした":
   files.length>S.count?S.count+"枚までなので最初の"+S.count+"枚を入れました":"";
  syncEditor()};
-$("op-close").onclick=()=>{selected=-1;swapMode=false;renderStage()};
+$("op-close").onclick=()=>{selected=-1;swapMode=false;groupSel=true;renderStage()};
 $("zoom").oninput=e=>{if(selected>=0&&S.photos[selected]){S.photos[selected].scale=+e.target.value;renderStage()}};
 $("zoom").onchange=()=>save();
 $("change-input").onchange=async e=>{if(e.target.files[0]&&selected>=0){
  await setPhoto(selected,e.target.files[0]);e.target.value="";syncEditor()}};
-$("remove").onclick=()=>{if(selected>=0){S.photos[selected]=null;selected=-1;swapMode=false;syncEditor()}};
+$("remove").onclick=()=>{if(selected>=0){S.photos[selected]=null;selected=-1;swapMode=false;groupSel=true;syncEditor()}};
 $("swap").onclick=()=>{swapMode=!swapMode;renderStage()};
+document.addEventListener("pointerdown",e=>{
+ if($("screen-editor").classList.contains("hidden"))return;
+ if(e.target.closest("#stage,button,input,.panel,.opcard,.sheet"))return;
+ if(selected<0&&groupSel){groupSel=false;renderStage()}});
 /* gestures: tap select / drag move / pinch / swap drag */
 (function(){const stage=$("stage");let drag=null,pinch=null;
  const slotOf=e=>{const el=document.elementFromPoint(e.clientX,e.clientY);
@@ -518,8 +522,8 @@ $("swap").onclick=()=>{swapMode=!swapMode;renderStage()};
  stage.addEventListener("pointerup",e=>{if(e.pointerType==="touch")return;
   const i=slotOf(e);
   if(drag&&drag.swap){finishSwap(i);drag=null;return}
-  if(drag&&!drag.moved&&i>=0&&S.photos[i]){selected=i;renderStage()}
-  else if(!drag&&i<0){selected=-1;swapMode=false;renderStage()}
+  if(drag&&!drag.moved&&i>=0&&S.photos[i]){selected=i;groupSel=false;renderStage()}
+  else if(!drag&&i<0){selected=-1;swapMode=false;groupSel=true;renderStage()}
   else if(drag&&drag.moved)save();
   drag=null});
  let t=null;
@@ -551,9 +555,9 @@ $("swap").onclick=()=>{swapMode=!swapMode;renderStage()};
   if(!t)return;clearTimeout(t.timer);
   const touch=e.changedTouches[0];const i=slotOf(touch);
   if(swapMode&&t.i===selected){finishSwap(i);t=null;return}
-  if(!t.scroll&&!t.grabbed&&i>=0&&S.photos[i]){selected=i;renderStage()}
+  if(!t.scroll&&!t.grabbed&&i>=0&&S.photos[i]){selected=i;groupSel=false;renderStage()}
   else if(t.grabbed)save();
-  else if(i<0&&!t.scroll){selected=-1;swapMode=false;renderStage()}
+  else if(i<0&&!t.scroll){selected=-1;swapMode=false;groupSel=true;renderStage()}
   t=null},{passive:true});
  let ghost=null;
  function makeGhost(p,i){removeGhost();ghost=document.createElement("img");
